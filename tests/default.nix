@@ -21,6 +21,30 @@ let
   build = args: pkgs'.opam-purifier.buildOpamProject args;
 
   hello = build { src = ./fixtures/hello; };
+  nativeSpec = {
+    bridge = "native/bridge.c";
+    header = "native/native.h";
+    registration = "native/register.ml";
+    initialize = "native_init";
+    exports = [
+      "native_init"
+      "native_answer"
+    ];
+    archives = [
+      {
+        owner = "fmt";
+        path = "lib/fmt/fmt.cmxa";
+      }
+      {
+        owner = "hello";
+        path = "lib/hello/greeting/greeting.cmxa";
+      }
+    ];
+  };
+  nativeHello = build {
+    src = ./fixtures/hello;
+    nativeLibrary = nativeSpec;
+  };
   workspace = build { src = ./fixtures/workspace; };
 
   # A real project: mirage/ocaml-uri at v4.4.0, with uri, uri-re and
@@ -314,4 +338,16 @@ in
       [ "$(${external.packages.hello.executables.hello})" = "Hello, Nix!" ]
       touch $out
     '';
+}
+// lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+  native-projection = nativeHello.projections.native;
+  native-archive-owner = import ./native-archive-owner.nix {
+    inherit pkgs nativeSpec;
+    prefix = "${nativeHello.packages.hello.switch}/_opam";
+    src = ./fixtures/hello;
+  };
+  native-consumer = import ./native-consumer.nix {
+    inherit pkgs;
+    inherit (nativeHello) projections;
+  };
 }

@@ -48,6 +48,7 @@
   # lockfile, and `update` can write opam's lock files, without changing
   # the switch they were built from.
   srcFilter ? null,
+  nativeLibrary ? null,
 }:
 let
   inherit (pkgs) lib stdenv;
@@ -243,6 +244,29 @@ let
     in
     drv;
 
+  native = import ./native-library.nix {
+    inherit pkgs nativeBuildInputs;
+    buildInputs = depexts ++ buildInputs;
+    project = filteredSrc;
+    prefix = "${switch}/_opam";
+    spec = nativeLibrary;
+    lockedPackages = localNames ++ map (id: lib.head (lib.splitString "." id)) solution.install;
+  };
+  projections = lib.optionalAttrs (nativeLibrary != null) (
+    purifier.nativeProjections {
+      producer = native;
+      libraries.application = "lib/libapplication.so";
+      includeDirectories = [ "include" ];
+      targetMetadata.application = {
+        abi = "c";
+        inherit (nativeLibrary) initialize exports archives;
+        originalSwitch = toString switch;
+      };
+      inherit system;
+      inherit (pkgs) runCommand python3;
+    }
+  );
+
   releaseName =
     if releasePackage != null then releasePackage else lib.head (lib.sort lib.lessThan localNames);
   releaseEntry =
@@ -270,5 +294,6 @@ in
     lock
     ;
   packages = lib.listToAttrs (map (p: lib.nameValuePair p.name (mkPackage p)) lock.packages);
+  inherit projections;
   fetches = checked.entries;
 }
