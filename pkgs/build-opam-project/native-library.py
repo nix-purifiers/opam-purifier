@@ -66,13 +66,17 @@ subprocess.run([ocamlopt, '-runtime-variant', '_pic', '-output-complete-obj',
 (output / 'lib').mkdir(parents=True)
 (output / 'include').mkdir()
 library = output / 'lib/libapplication.so'
-subprocess.run(['cc', '-shared', '-Wl,-z,defs', '-o', library,
-                'bridge.o', 'application.o', '-lm', '-lpthread', '-ldl'], check=True)
+export_map = Path('exports.map')
+declarations = ''.join(f'    {name};\n' for name in spec['exports'])
+export_map.write_text('{\n  global:\n' + declarations + '  local: *;\n};\n')
+subprocess.run(['cc', '-shared', '-Wl,-z,defs', f'-Wl,--version-script,{export_map}',
+                '-o', library, 'bridge.o', 'application.o', '-lm', '-lpthread', '-ldl'],
+               check=True)
 symbols = subprocess.check_output(['nm', '-D', '--defined-only', library], text=True)
-functions = {parts[-1] for line in symbols.splitlines()
-             if len(parts := line.split()) >= 3 and parts[-2] in ('T', 'W')}
-if not set(spec['exports']) <= functions:
-    raise ValueError('Missing declared native ABI export')
+defined = {parts[-1]: parts[-2] for line in symbols.splitlines()
+           if len(parts := line.split()) >= 3}
+if set(defined) != set(spec['exports']) or any(kind not in ('T', 'W') for kind in defined.values()):
+    raise ValueError('Dynamic ABI symbols differ from declared function exports')
 shutil.copyfile(header, output / 'include' / header.name)
 inputs = [ocamlopt, objinfo, pic_runtime, *headers, bridge, header, registration,
           *archive_inputs]

@@ -387,7 +387,8 @@ source. List `archives` in OCaml link order as `{ owner, path }` entries, where
 `owner` is the installed OPAM package and `path` names its switch-relative
 `.cmxa` archive. The build uses the locked switch's compiler and PIC runtime.
 The corresponding native, Python FFI, and Java FFI projections share the same
-library and public header.
+library and public header. Its dynamic symbol table exposes the declared C
+functions and keeps OCaml runtime symbols local.
 
 The bridge owns startup, OCaml roots, exception handling, and C value conversion.
 The example uses one initialization, calls on the initializing native thread,
