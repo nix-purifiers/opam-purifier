@@ -40,6 +40,15 @@ runtime = Path(subprocess.check_output([ocamlopt, '-where'], text=True).strip())
 if not runtime.is_relative_to(prefix.resolve()):
     raise ValueError('OCaml runtime escaped original switch')
 pic_runtime = owned(runtime, 'libasmrun_pic.a')
+headers = [owned(runtime, f'caml/{name}.h') for name in ('alloc', 'callback', 'memory')]
+objinfo = owned(prefix, 'bin/ocamlobjinfo')
+archive_units = {
+    str(path): re.findall(r'^Name: (.+)$', subprocess.check_output(
+        [objinfo, path], text=True), re.M)
+    for path in archives
+}
+if not all(archive_units.values()):
+    raise ValueError('Original OCaml SDK found an empty native archive')
 bridge, header, registration = (owned(project, spec[key]) for key in
                                 ('bridge', 'header', 'registration'))
 shutil.copyfile(registration, 'registration.ml')
@@ -65,11 +74,12 @@ functions = {parts[-1] for line in symbols.splitlines()
 if not set(spec['exports']) <= functions:
     raise ValueError('Missing declared native ABI export')
 shutil.copyfile(header, output / 'include' / header.name)
-inputs = [ocamlopt, pic_runtime, bridge, header, registration,
+inputs = [ocamlopt, objinfo, pic_runtime, *headers, bridge, header, registration,
           *archive_inputs]
 (output / 'native-library.json').write_text(json.dumps({
     'compilerVersion': subprocess.check_output([ocamlopt, '-version'], text=True).strip(),
     'originalSwitch': str(prefix),
+    'archiveUnits': archive_units,
     'inputs': {str(path): sha256(path) for path in inputs},
     'librarySHA256': sha256(library),
     'exports': spec['exports'],
