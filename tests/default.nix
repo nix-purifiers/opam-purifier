@@ -20,7 +20,38 @@ let
   pkgs' = pkgs.extend overlay;
   build = args: pkgs'.opam-purifier.buildOpamProject args;
 
-  hello = build { src = ./fixtures/hello; };
+  # The external-lock check compares the entire ordinary project. Keep the
+  # opt-in bridge sources in the native fixture and out of that project.
+  ordinaryHello = builtins.path {
+    path = ./fixtures/hello;
+    name = "hello";
+    filter = path: _: path != toString ./fixtures/hello/native;
+  };
+  hello = build { src = ordinaryHello; };
+  nativeSpec = {
+    bridge = "native/bridge.c";
+    header = "native/native.h";
+    registration = "native/register.ml";
+    initialize = "native_init";
+    exports = [
+      "native_init"
+      "native_answer"
+    ];
+    archives = [
+      {
+        owner = "fmt";
+        path = "lib/fmt/fmt.cmxa";
+      }
+      {
+        owner = "hello";
+        path = "lib/hello/greeting/greeting.cmxa";
+      }
+    ];
+  };
+  nativeHello = build {
+    src = ./fixtures/hello;
+    nativeLibrary = nativeSpec;
+  };
   workspace = build { src = ./fixtures/workspace; };
 
   # A real project: mirage/ocaml-uri at v4.4.0, with uri, uri-re and
@@ -64,7 +95,7 @@ let
       touch $out
     '';
   helloSrc = ''
-    cp -r ${./fixtures/hello} "$TMPDIR/src"
+    cp -r ${ordinaryHello} "$TMPDIR/src"
     chmod -R u+w "$TMPDIR/src"
     rm "$TMPDIR/src/opam-purifier.lock.json"
   '';
@@ -132,7 +163,7 @@ in
       copy = import ../pkgs/build-opam-project/release-archive.nix {
         inherit pkgs;
         src = builtins.path {
-          path = ./fixtures/hello;
+          path = ordinaryHello;
           name = "hello-copy";
         };
         name = "hello";
@@ -197,7 +228,7 @@ in
   # readLock gives the lock in memory of the purifier contract.
   hello-read-lock =
     let
-      read = readLock { src = ./fixtures/hello; };
+      read = readLock { src = ordinaryHello; };
     in
     assert read.purifier == "opam-purifier";
     assert read.problems == [ ];
@@ -300,11 +331,23 @@ in
     in
     runCommand "conformance-external" { } ''
       ${pkgs.diffutils}/bin/diff -r --exclude=opam-purifier.lock.json --exclude='*.opam.locked' \
-        ${./fixtures/hello} ${./fixtures/hello-external}
+        ${ordinaryHello} ${./fixtures/hello-external}
       cmp ${./fixtures/hello/hello.opam.locked} ${./fixtures/hello-external-locks/hello.opam.locked}
       test ! -e ${./fixtures/hello-external}/opam-purifier.lock.json
       test ! -e ${./fixtures/hello-external}/hello.opam.locked
       [ "$(${external.packages.hello.executables.hello})" = "Hello, Nix!" ]
       touch $out
     '';
+}
+// lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+  native-projection = nativeHello.projections.native;
+  native-archive-owner = import ./native-archive-owner.nix {
+    inherit pkgs nativeSpec;
+    prefix = "${nativeHello.packages.hello.switch}/_opam";
+    src = ./fixtures/hello;
+  };
+  native-consumer = import ./native-consumer.nix {
+    inherit pkgs;
+    inherit (nativeHello) projections;
+  };
 }

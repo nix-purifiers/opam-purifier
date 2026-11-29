@@ -35,5 +35,6 @@ in
     tests
     release
     fetches
+    projections
     ;
 }
